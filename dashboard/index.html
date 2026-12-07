@@ -3,34 +3,41 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>trajeval runs</title>
-<meta name="description" content="Agent evaluation results: tool-using Qwen2.5 agents on a 68-task suite, per-task regressions with Fisher/BH significance, and LLM-judge agreement with labels.">
+<title>trajeval: an evaluation harness for tool-using LLM agents</title>
+<meta name="description" content="Small Qwen2.5 agents run 68 tasks inside a fictional company. trajeval scores every answer, tool call and cost, flags regressions only when they are statistically real, and measures its LLM judge against labels.">
+<meta property="og:title" content="trajeval: an evaluation harness for tool-using LLM agents">
+<meta property="og:description" content="Across seven agent runs, the models made up 273 of the 274 email and meeting addresses they used. Every call was schema-valid.">
+<meta name="theme-color" content="#f3f4f6">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='9' width='8' height='14' rx='1.5' fill='%23172033'/%3E%3Crect x='12' y='9' width='8' height='14' rx='1.5' fill='%23172033'/%3E%3Crect x='23' y='10' width='6' height='12' rx='1' fill='none' stroke='%23cf3a24' stroke-width='2'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,600;0,750;1,400&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Recursive:wght,MONO@300..900,0..1&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<a class="skip" href="#view">Skip to results</a>
 <header class="top">
-  <div class="wrap">
-    <div class="brand">
-      <a href="#/runs" class="name">trajeval</a>
-      <p class="lede">Tool-using agents graded trajectory by trajectory: what they answered, how they used their tools,
-        and whether a change made them worse, with significance attached.</p>
-    </div>
+  <div class="wrap bar">
+    <a href="#/" class="mark" aria-label="trajeval overview">
+      <span class="mark-strip" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="f"></i><i class="p"></i></span>
+      <span class="mark-name">trajeval</span>
+    </a>
     <nav class="tabs" aria-label="Sections">
+      <a href="#/" data-tab="overview">Overview</a>
       <a href="#/runs" data-tab="runs">Runs</a>
       <a href="#/diffs" data-tab="diffs">Regressions</a>
-      <a href="#/judge" data-tab="judge">Judge agreement</a>
+      <a href="#/judge" data-tab="judge">Judge</a>
       <a href="#/about" data-tab="about">How it works</a>
     </nav>
+    <a class="gh" href="https://github.com/9shrey/trajeval">Code on GitHub</a>
   </div>
 </header>
-<main id="view" class="wrap" tabindex="-1"><p class="muted">Loading results…</p></main>
+<main id="view" class="wrap" tabindex="-1"><p class="muted loading">Loading results…</p></main>
 <div id="tip" role="tooltip" hidden></div>
 <footer class="wrap foot">
-  <p class="muted">Built by <code>trajeval export</code> from the run files in the repository.
-    <span id="generated"></span> Source: <a href="https://github.com/9shrey/trajeval">github.com/9shrey/trajeval</a>.</p>
+  <p>Built by <code>trajeval export</code> from the run files in the repository, so every number on this page can be
+    regenerated. <span id="generated"></span></p>
+  <p>Made by Shrey Singh. Source: <a href="https://github.com/9shrey/trajeval">github.com/9shrey/trajeval</a>.</p>
 </footer>
 <script src="app.js"></script>
 </body>

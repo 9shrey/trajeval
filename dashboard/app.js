@@ -75,12 +75,34 @@ function dotWhisker(rows, { domain = [0, 1], fmt = pct, zero = null, rowH = 30, 
   return s + "</svg>";
 }
 
+// Two points per row joined by a line: a (hollow) and b (filled). rows: [{label, a, b, color, tip}].
+function dumbbell(rows, { domain = [0, 1], fmt = pct, rowH = 50, labelW = 130, width = 560 } = {}) {
+  width = Math.max(280, Math.round(width));
+  if (width < 460) labelW = 100;
+  const h = rows.length * rowH + 34, plotW = width - labelW - 24;
+  const x = v => labelW + ((v - domain[0]) / (domain[1] - domain[0])) * plotW;
+  let s = `<svg viewBox="0 0 ${width} ${h}" role="img" aria-label="${esc(rows.map(r => `${r.label}: ${fmt(r.a)} as an agent, ${fmt(r.b)} on the gold path`).join("; "))}">`;
+  for (const t of [0, 0.25, 0.5, 0.75, 1]) s += `<line class="grid" x1="${x(t)}" x2="${x(t)}" y1="0" y2="${h - 24}"/><text x="${x(t)}" y="${h - 6}" text-anchor="middle">${fmt(t)}</text>`;
+  rows.forEach((r, i) => {
+    const y = 26 + i * rowH;
+    s += `<text class="lab plain" x="0" y="${y + 5}">${esc(r.label)}</text>`;
+    s += `<line class="link" x1="${x(r.a)}" x2="${x(r.b)}" y1="${y}" y2="${y}" stroke="${r.color}"/>`;
+    s += `<circle cx="${x(r.a)}" cy="${y}" r="6.5" fill="var(--sheet)" stroke="${r.color}" stroke-width="2.5"/>`;
+    s += `<circle cx="${x(r.b)}" cy="${y}" r="7" fill="${r.color}"/>`;
+    s += `<text class="val" x="${x(r.a)}" y="${y - 13}" text-anchor="middle">${fmt(r.a)}</text>`;
+    s += `<text class="val" x="${x(r.b)}" y="${y - 13}" text-anchor="middle">${fmt(r.b)}</text>`;
+    s += `<rect class="hit" x="${labelW}" y="${y - rowH / 2}" width="${plotW + 10}" height="${rowH}" data-tip="${esc(r.tip)}"/>`;
+  });
+  return s + "</svg>";
+}
+
 // ---------------------------------------------------------------- routing
-const routes = { runs: renderRuns, run: renderRun, diffs: renderDiffs, judge: renderJudge, about: renderAbout };
+const routes = { overview: renderOverview, runs: renderRuns, run: renderRun, diffs: renderDiffs, judge: renderJudge, about: renderAbout };
 async function route() {
-  const [tab = "runs", ...rest] = location.hash.replace(/^#\/?/, "").split("/");
-  const fn = routes[tab] || renderRuns;
-  const top = tab === "run" ? "runs" : tab;
+  const [tab0, ...rest] = location.hash.replace(/^#\/?/, "").split("/");
+  const tab = tab0 || "overview";
+  const fn = routes[tab] || renderOverview;
+  const top = tab === "run" ? "runs" : routes[tab] ? tab : "overview";
   document.querySelectorAll(".tabs a").forEach(a =>
     a.dataset.tab === top ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
   try {
@@ -89,7 +111,12 @@ async function route() {
     view.innerHTML = `<p>Could not load this view: ${esc(err.message)}. Run <code>trajeval export</code> to rebuild the data files.</p>`;
   }
 }
-window.addEventListener("hashchange", () => { route(); view.focus({ preventScroll: true }); });
+window.addEventListener("hashchange", () => {
+  // a selected task scrolls itself into view; every other route starts at the top
+  if (!/^#\/run\/[^/]+\/./.test(location.hash)) window.scrollTo(0, 0);
+  route();
+  view.focus({ preventScroll: true });
+});
 let resizeTimer;
 let lastW = window.innerWidth;
 window.addEventListener("resize", () => {
@@ -98,6 +125,219 @@ window.addEventListener("resize", () => {
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(route, 200);
 });
+
+// ---------------------------------------------------------------- overview
+// The opening example: a real trajectory in which the agent emailed an address it made up.
+const STORY = {
+  run: "qwen3b-v1", task: "action-email-escalation", trial: 1,
+  fix: "The Head of Support is Leela Narayan, <code>leela@kestrelcycles.example</code>, one query away in the employees table.",
+};
+// The agent run each model is compared on against its gold-path run (the ones the README quotes).
+const AGENT_REF = { "qwen2.5-3b-awq": "qwen3b-v1", "qwen2.5-1.5b-awq": "qwen1.5b-v2", "Qwen/Qwen2.5-0.5B-Instruct": "qwen0.5b-v1" };
+const MODEL_LABEL = { "qwen2.5-3b-awq": "Qwen2.5-3B", "qwen2.5-1.5b-awq": "Qwen2.5-1.5B", "Qwen/Qwen2.5-0.5B-Instruct": "Qwen2.5-0.5B" };
+const JUDGE_SLOT = j => j.startsWith("qwen3b") ? 1 : j.startsWith("qwen1.5b") ? 2 : 3;
+const int = n => Math.round(n).toLocaleString("en-US");
+
+function storyCard(task, traj, model) {
+  const call = traj.tool_calls.find(c => c.name === "send_email") || traj.tool_calls[0];
+  let args = {};
+  try { args = JSON.parse(call.args); } catch { /* shown raw below */ }
+  const to = args.to ?? "";
+  const clip = s => (s.length > 64 ? s.slice(0, 63) + "…" : s);
+  const argLines = Object.keys(args).length
+    ? Object.entries(args).map(([k, v]) => `&nbsp;&nbsp;<span class="k">${esc(k)}:</span> "${k === "to" ? `<mark class="invented">${esc(v)}</mark>` : esc(clip(String(v)))}",`).join("<br>")
+    : esc(call.args);
+  const result = esc(call.result).replace(esc(to), `<mark class="invented">${esc(to)}</mark>`);
+  const others = traj.tool_calls.length - 1;
+  return `<figure class="tcard-wrap" style="margin:0">
+    <div class="tcard">
+      <div class="row"><span class="who">Task</span><span>${esc(task.prompt)}</span></div>
+      <div class="row"><span class="who">${esc(MODEL_LABEL[model] || model)}</span>
+        <span class="call"><span class="fn">${esc(call.name)}</span>(<br>${argLines}<br>)
+          <span class="ret"><span class="ok">${esc(call.status)}</span>${result}</span></span></div>
+      <div class="row"><span class="who">Answer</span><span><q>${esc(traj.final_answer)}</q></span></div>
+      <div class="row verdict"><span class="who">Graded</span><span><b>Failed.</b> ${STORY.fix}
+        ${others ? "" : "The agent made no other tool call."}</span></div>
+    </div>
+    <figcaption class="tnote">A real trajectory from run <a href="#/run/${encodeURIComponent(STORY.run)}/${encodeURIComponent(STORY.task)}">${esc(STORY.run)}</a>.
+      The address appears nowhere in the prompt or in any tool result. The call is schema-valid and succeeds, so a
+      tool-validity metric scores it as perfect.</figcaption>
+  </figure>`;
+}
+
+function countStrip(frac) {
+  // "4/5" -> passes first, then failures (the order of trials is not the point here)
+  const [k, n] = String(frac).split("/").map(Number);
+  return strip(Array.from({ length: n }, (_, i) => i < k));
+}
+
+function taskStrips(tasks) {
+  return `<ul class="tasks">${tasks.map(t => `<li><span class="tid" title="${esc(t.task_id)}">${esc(t.task_id)}</span>
+    <span class="strips">${countStrip(t.base)}<span class="arrow" aria-hidden="true">→</span>${countStrip(t.cand)}</span></li>`).join("")}</ul>`;
+}
+
+async function renderOverview() {
+  const idx = await get("index.json");
+  const aaMeta = idx.diffs.find(d => d.kind === "aa"), fMeta = idx.diffs.find(d => d.kind === "faults");
+  // the story run is the largest file: fetch it alongside, but don't hold the page for it
+  const storyP = get(`runs/${encodeURIComponent(STORY.run)}.json`).catch(() => null);
+  const [aa, faults, jd] = await Promise.all([
+    aaMeta ? get(`diffs/${encodeURIComponent(aaMeta.id)}.json`) : null,
+    fMeta ? get(`diffs/${encodeURIComponent(fMeta.id)}.json`) : null,
+    get("judge.json").catch(() => null),
+  ]);
+  const runs = idx.runs;
+  const agents = runs.filter(r => r.agent !== "gold-path");
+  const recips = agents.reduce((a, r) => a + (r.recipients || 0), 0);
+  const invented = agents.reduce((a, r) => a + (r.ungrounded_recipients || 0), 0);
+  const nTraj = runs.reduce((a, r) => a + (r.trajectories || 0), 0);
+  const nCalls = runs.reduce((a, r) => a + Math.round((r.steps || 0) * (r.trajectories || 0)), 0);
+
+  const task = idx.suite.tasks.find(t => t.id === STORY.task);
+
+  // recipients, one row per agent run
+  const recipRows = agents.filter(r => r.recipients).map(r => `<div class="run">
+      <span class="id" title="${esc(r.run_id)}">${swatch(r.model)}${esc(r.run_id)}</span>
+      <span class="sq" aria-hidden="true">${"<i class=\"inv\"></i>".repeat(r.ungrounded_recipients)}${"<i class=\"ok\"></i>".repeat(r.recipients - r.ungrounded_recipients)}</span>
+      <span class="n">${r.ungrounded_recipients}/${r.recipients}</span></div>`).join("");
+
+  // gold path vs agent
+  const models = [...new Set(runs.map(r => r.model))];
+  const pairs = models.map(m => {
+    const gold = runs.find(r => r.model === m && r.agent === "gold-path");
+    const agent = runs.find(r => r.run_id === AGENT_REF[m]) || runs.find(r => r.model === m && r.agent !== "gold-path" && !r.faults?.length);
+    return gold && agent ? { m, gold, agent } : null;
+  }).filter(Boolean);
+  const mid = pairs.find(p => p.m === "qwen2.5-1.5b-awq") || pairs[0];
+
+  // regressions
+  const aaNaive = aa ? aa.tasks.filter(t => t.naive_regressed) : [];
+  const fFlag = faults ? faults.tasks.filter(t => t.status === "regressed") : [];
+  const det = faults?.detector;
+
+  // judge
+  let judgeBlock = "";
+  if (jd) {
+    const ag = jd.agreement.filter(a => a.all);
+    const best = [...ag].sort((a, b) => (b.test?.kappa ?? -1) - (a.test?.kappa ?? -1))[0];
+    const worst = [...ag].sort((a, b) => (a.all.kappa) - (b.all.kappa))[0];
+    const labelRate = ag[0].all.label_pass_rate;
+    const pv = jd.provenance || {};
+    judgeBlock = `<section class="finding">
+      <div class="say">
+        <h2>The LLM judge is measured before it is trusted</h2>
+        <p>${jd.samples.length} open-ended answers were labelled pass or fail, then graded by ${ag.length} judge setups. The best
+          reaches a Cohen's kappa of <b>${best.test.kappa.toFixed(2)}</b> on held-out tasks: fair agreement, not good. The smallest
+          judge passes <b>${pct(worst.all.judge_pass_rate)}</b> of answers when <b>${pct(labelRate)}</b> deserve it.</p>
+        <p>So open-ended pass rates are reported with that error bar, and nothing is gated on them.
+          The labels were drafted by Claude and reviewed by the author${pv.human_blind ? "" : ", not blind"}.</p>
+        <a class="more" href="#/judge">See where each judge disagrees</a>
+      </div>
+      <div class="panel">
+        <h3>How often each judge says “pass”</h3>
+        <p class="sub">The dashed line is how often the labels say pass (${pct(labelRate)}). A good judge sits on it.</p>
+        <div class="bars" style="position:relative">${ag.map(a => `<div class="b" data-tip="<b>${esc(a.judge)}</b><br>kappa ${a.all.kappa.toFixed(2)} on all ${a.all.n}, ${a.test.kappa.toFixed(2)} on held-out tasks">
+          <span class="mono" style="font-size:.8rem">${esc(a.judge)}</span>
+          <span class="track"><span class="fill" style="width:${(a.all.judge_pass_rate * 100).toFixed(1)}%;background:var(--model-${JUDGE_SLOT(a.judge)})"></span>
+            <span class="ref" aria-hidden="true" style="left:${(labelRate * 100).toFixed(1)}%"></span></span>
+          <span class="v">${pct(a.all.judge_pass_rate)}</span></div>`).join("")}</div>
+      </div>
+    </section>`;
+  }
+
+  view.innerHTML = `
+  <div class="ov">
+  <section class="hero">
+    <div>
+      <h1>Grading LLM agents on every tool call they make</h1>
+      <p class="lede">trajeval runs small Qwen2.5 agents through ${idx.suite.n_tasks} tasks at Kestrel Cycles, a made-up Bengaluru
+        e-bike company whose facts live only in tools: a SQL database, files, web pages and a mail outbox. It scores the
+        answer, every tool call and the cost, and calls a change a regression only when a statistical test says it is real.</p>
+      <p class="scale">${int(nTraj)} trajectories and ${int(nCalls)} LLM calls, all run on a 4 GB laptop GPU.</p>
+      <div class="actions">
+        <a class="btn primary" href="#/runs">Browse every run</a>
+        <a class="btn ghost" href="https://github.com/9shrey/trajeval">Read the code</a>
+      </div>
+    </div>
+    <div id="story" class="story-slot"></div>
+  </section>
+
+  <section class="finding">
+    <div class="say">
+      <span class="big-count">${invented} <small>of ${recips}</small></span>
+      <h2>email and meeting addresses the agents used were made up</h2>
+      <p>Across the ${agents.length} agent runs, almost every recipient was an address that never appeared in the prompt or in
+        a tool result. The calls pass every schema check and succeed, so a validity metric alone never sees them.
+        trajeval checks each recipient against what the agent was actually shown.</p>
+      <a class="more" href="#/runs">Compare the runs</a>
+    </div>
+    <div class="panel">
+      <h3>Every recipient, by run</h3>
+      <p class="sub">One square per address an agent emailed or invited to a meeting.</p>
+      <div class="recip">${recipRows}</div>
+      <div class="key"><span><span class="sq"><i class="inv"></i></span>made up</span><span><span class="sq"><i class="ok"></i></span>found in a tool result first</span></div>
+    </div>
+  </section>
+
+  ${pairs.length ? `<section class="finding">
+    <div class="say">
+      <h2>Small agents fail at using tools, not at writing answers</h2>
+      <p>On a gold-path run the harness makes the right tool calls itself and the model only writes the final answer.
+        ${esc(MODEL_LABEL[mid.m] || mid.m)} passes <b>${pct(mid.gold.checks.pass_rate)}</b> of tasks that way, and
+        <b>${pct(mid.agent.checks.pass_rate)}</b> when it has to choose the calls.</p>
+      <p>Each run scores the ${idx.suite.n_tasks - (idx.suite.by_category.open_ended || 0)} tasks with deterministic checks,
+        several trials per task.</p>
+      <a class="more" href="#/runs">See the intervals</a>
+    </div>
+    <div class="panel">
+      <h3>Pass rate, as an agent and on the gold path</h3>
+      <p class="sub"><span class="key" style="margin:0;display:inline-flex"><span><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="var(--ink)" stroke-width="2"/></svg>as an agent</span>
+        <span><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="var(--ink)"/></svg>gold path: harness makes the calls</span></span></p>
+      ${dumbbell(pairs.map(p => ({ label: MODEL_LABEL[p.m] || p.m, a: p.agent.checks.pass_rate, b: p.gold.checks.pass_rate,
+        color: `var(--model-${MODEL_SLOT[p.m]})`,
+        tip: `<b>${esc(MODEL_LABEL[p.m] || p.m)}</b><br>${esc(p.agent.run_id)}: ${pct(p.agent.checks.pass_rate, 1)}<br>${esc(p.gold.run_id)}: ${pct(p.gold.checks.pass_rate, 1)}` })),
+        { width: view.clientWidth > 900 ? (view.clientWidth - 48 - 56) * 0.6 - 42 : view.clientWidth - 70 })}
+    </div>
+  </section>` : ""}
+
+  ${aa && faults ? `<section class="finding stack">
+    <div class="say">
+      <h2>Regression flags you could gate a deploy on</h2>
+      <p>Each task gets a one-sided Fisher exact test on its trial counts, corrected across all tasks with
+        Benjamini-Hochberg. A drop that trial-to-trial noise can explain is not flagged.</p>
+      <p>Tested both ways: on a rerun where nothing changed, and on a run with three services switched off.</p>
+      <a class="more" href="#/diffs">Open the comparisons</a>
+    </div>
+    <div class="duo">
+      <div class="panel">
+        <h3>Same config, run twice</h3>
+        <p class="sub">Nothing changed, so any flag is a false alarm.</p>
+        <dl class="tally"><dt>Any drop in pass rate</dt><dd>${aa.counts.naive_regressed}<small>flagged</small></dd>
+          <dt>trajeval</dt><dd class="zero">${aa.counts.regressed}<small>flagged</small></dd></dl>
+        ${taskStrips(aaNaive)}
+        <p class="foot-note">The drops the naive rule flags. None survives the test: with ${String(aaNaive[0]?.base || "5/5").split("/")[1]}
+          trials a task, drops this size can come from chance alone.</p>
+      </div>
+      <div class="panel">
+        <h3>Database, web search and currency service down</h3>
+        <p class="sub">The outage should break the tasks that need them.</p>
+        <dl class="tally"><dt>trajeval</dt><dd>${det ? det.bh.flagged : fFlag.length}<small>flagged, ${det ? det.bh.false_alarms : 0} false alarms</small></dd>
+          <dt>Any drop in pass rate</dt><dd>${det ? det.naive.flagged : faults.counts.naive_regressed}<small>flagged, ${det ? det.naive.false_alarms : "?"} false alarms</small></dd></dl>
+        ${taskStrips(fFlag)}
+        ${fFlag.length && fFlag.every(t => { const [k, n] = t.base.split("/"); return k === n && t.cand.startsWith("0/"); })
+          ? `<p class="foot-note">Every task trajeval flagged went from all trials passing to none.</p>` : ""}
+      </div>
+    </div>
+  </section>` : ""}
+
+  ${judgeBlock}
+  </div>`;
+
+  const story = await storyP;
+  const slot = $("#story");
+  const traj = story?.trajectories.filter(t => t.task_id === STORY.task).sort((a, b) => a.trial - b.trial)[STORY.trial];
+  if (slot && task && traj) slot.innerHTML = storyCard(task, traj, story.summary.model);
+}
 
 // ---------------------------------------------------------------- runs
 async function renderRuns() {
@@ -181,7 +421,7 @@ async function renderRun(runId, taskId) {
     }
   }
   view.innerHTML = `
-  <p><a href="#/runs">All runs</a></p>
+  <a class="back" href="#/runs">All runs</a>
   <h2>${swatch(s.model)}${esc(runId)}</h2>
   <p class="intro">${esc(s.model)} · ${{ text: "tool calls parsed from text tags", native: "native function calling",
     "gold-path": "gold path: the harness made the gold tool calls, the model wrote the answer" }[s.agent] || esc(s.agent)} ·
