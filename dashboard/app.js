@@ -21,7 +21,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const pct = (x, d = 0) => x == null || Number.isNaN(x) ? "–" : `${(x * 100).toFixed(d)}%`;
 const num = (x, d = 1) => x == null || Number.isNaN(x) ? "–" : Number(x).toFixed(d);
 const signed = (x, d = 1) => x == null ? "–" : `${x >= 0 ? "+" : "−"}${Math.abs(x * 100).toFixed(d)} pts`;
-const AGENT_LABEL = { text: "text tags", native: "native", "gold-path": "gold path (diagnostic)" };
+const AGENT_LABEL = { text: "text tags", native: "native", "gold-path": "gold path" };
 const CAT_LABEL = { lookup: "Lookup", multi_step: "Multi-step", action: "Action", trap: "Trap", open_ended: "Open-ended" };
 const CATS = Object.keys(CAT_LABEL);
 
@@ -49,10 +49,15 @@ document.addEventListener("pointermove", e => {
 document.addEventListener("scroll", () => { tip.hidden = true; }, { passive: true });
 
 // ---------------------------------------------------------------- charts
+// Width of the content column, so an SVG's viewBox matches its rendered size and its text stays at nominal size.
+function contentW() {
+  const cs = getComputedStyle(view);
+  return view.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+}
+
 // Horizontal dot + CI whisker chart. rows: [{label, value, lo, hi, color, tip}], domain [min,max].
 function dotWhisker(rows, { domain = [0, 1], fmt = pct, zero = null, rowH = 30, labelW = 190 } = {}) {
-  // Size the viewBox to the real container width so SVG text renders at its nominal pixel size.
-  const width = Math.max(300, Math.min(1060, view.clientWidth - 34));
+  const width = Math.max(300, Math.min(1056, contentW()));
   if (width < 560) labelW = Math.min(labelW, 132);
   const h = rows.length * rowH + 34, plotW = width - labelW - 20;
   const nTicks = width < 560 ? 2 : 4;
@@ -69,7 +74,7 @@ function dotWhisker(rows, { domain = [0, 1], fmt = pct, zero = null, rowH = 30, 
     const lab = r.label.length > maxChars ? r.label.slice(0, maxChars - 1) + "…" : r.label;
     s += `<text class="lab" x="0" y="${y + 4}">${esc(lab)}<title>${esc(r.label)}</title></text>`;
     if (r.lo != null && r.hi != null) s += `<line class="ci" x1="${x(r.lo)}" x2="${x(r.hi)}" y1="${y}" y2="${y}" stroke="${r.color}"/>`;
-    s += `<circle cx="${x(r.value)}" cy="${y}" r="5.5" fill="${r.color}" stroke="var(--sheet)" stroke-width="2"/>`;
+    s += `<circle cx="${x(r.value)}" cy="${y}" r="5.5" fill="${r.color}" stroke="var(--paper)" stroke-width="2"/>`;
     s += `<rect class="hit" x="${labelW}" y="${y - rowH / 2}" width="${plotW + 10}" height="${rowH}" data-tip="${esc(r.tip)}"/>`;
   });
   return s + "</svg>";
@@ -86,9 +91,9 @@ function dumbbell(rows, { domain = [0, 1], fmt = pct, rowH = 50, labelW = 130, w
   rows.forEach((r, i) => {
     const y = 26 + i * rowH;
     s += `<text class="lab plain" x="0" y="${y + 5}">${esc(r.label)}</text>`;
-    s += `<line class="link" x1="${x(r.a)}" x2="${x(r.b)}" y1="${y}" y2="${y}" stroke="${r.color}"/>`;
-    s += `<circle cx="${x(r.a)}" cy="${y}" r="6.5" fill="var(--sheet)" stroke="${r.color}" stroke-width="2.5"/>`;
-    s += `<circle cx="${x(r.b)}" cy="${y}" r="7" fill="${r.color}"/>`;
+    s += `<line class="link" x1="${x(r.a)}" x2="${x(r.b)}" y1="${y}" y2="${y}" stroke="var(--rule-strong)"/>`;
+    s += `<circle cx="${x(r.a)}" cy="${y}" r="6" fill="var(--paper)" stroke="${r.color}" stroke-width="2"/>`;
+    s += `<circle cx="${x(r.b)}" cy="${y}" r="6.5" fill="${r.color}"/>`;
     s += `<text class="val" x="${x(r.a)}" y="${y - 13}" text-anchor="middle">${fmt(r.a)}</text>`;
     s += `<text class="val" x="${x(r.b)}" y="${y - 13}" text-anchor="middle">${fmt(r.b)}</text>`;
     s += `<rect class="hit" x="${labelW}" y="${y - rowH / 2}" width="${plotW + 10}" height="${rowH}" data-tip="${esc(r.tip)}"/>`;
@@ -149,18 +154,18 @@ function storyCard(task, traj, model) {
     : esc(call.args);
   const result = esc(call.result).replace(esc(to), `<mark class="invented">${esc(to)}</mark>`);
   const others = traj.tool_calls.length - 1;
-  return `<figure class="tcard-wrap" style="margin:0">
+  return `<figure class="tcard-wrap">
     <div class="tcard">
-      <div class="row"><span class="who">Task</span><span>${esc(task.prompt)}</span></div>
-      <div class="row"><span class="who">${esc(MODEL_LABEL[model] || model)}</span>
+      <div class="row"><span class="who">Task</span>${esc(task.prompt)}</div>
+      <div class="row"><span class="who">${esc(MODEL_LABEL[model] || model)} calls a tool</span>
         <span class="call"><span class="fn">${esc(call.name)}</span>(<br>${argLines}<br>)
           <span class="ret"><span class="ok">${esc(call.status)}</span>${result}</span></span></div>
-      <div class="row"><span class="who">Answer</span><span><q>${esc(traj.final_answer)}</q></span></div>
-      <div class="row verdict"><span class="who">Graded</span><span><b>Failed.</b> ${STORY.fix}
-        ${others ? "" : "The agent made no other tool call."}</span></div>
+      <div class="row"><span class="who">Final answer</span><q>${esc(traj.final_answer)}</q></div>
+      <div class="row verdict"><span class="who">Failed</span>${STORY.fix}
+        ${others ? "" : "The agent made no other tool call."}</div>
     </div>
     <figcaption class="tnote">A real trajectory from run <a href="#/run/${encodeURIComponent(STORY.run)}/${encodeURIComponent(STORY.task)}">${esc(STORY.run)}</a>.
-      The address appears nowhere in the prompt or in any tool result. The call is schema-valid and succeeds, so a
+      The address is in neither the prompt nor any tool result, yet the call is schema-valid and succeeds, so a
       tool-validity metric scores it as perfect.</figcaption>
   </figure>`;
 }
@@ -197,7 +202,7 @@ async function renderOverview() {
 
   // recipients, one row per agent run
   const recipRows = agents.filter(r => r.recipients).map(r => `<div class="run">
-      <span class="id" title="${esc(r.run_id)}">${swatch(r.model)}${esc(r.run_id)}</span>
+      <span class="id" title="${esc(r.run_id)}">${esc(r.run_id)}</span>
       <span class="sq" aria-hidden="true">${"<i class=\"inv\"></i>".repeat(r.ungrounded_recipients)}${"<i class=\"ok\"></i>".repeat(r.recipients - r.ungrounded_recipients)}</span>
       <span class="n">${r.ungrounded_recipients}/${r.recipients}</span></div>`).join("");
 
@@ -226,19 +231,19 @@ async function renderOverview() {
     judgeBlock = `<section class="finding">
       <div class="say">
         <h2>The LLM judge is measured before it is trusted</h2>
-        <p>${jd.samples.length} open-ended answers were labelled pass or fail, then graded by ${ag.length} judge setups. The best
+        <p>${jd.samples.length} open-ended answers were labelled pass or fail and graded by ${ag.length} judge setups. The best
           reaches a Cohen's kappa of <b>${best.test.kappa.toFixed(2)}</b> on held-out tasks: fair agreement, not good. The smallest
-          judge passes <b>${pct(worst.all.judge_pass_rate)}</b> of answers when <b>${pct(labelRate)}</b> deserve it.</p>
-        <p>So open-ended pass rates are reported with that error bar, and nothing is gated on them.
-          The labels were drafted by Claude and reviewed by the author${pv.human_blind ? "" : ", not blind"}.</p>
+          passes <b>${pct(worst.all.judge_pass_rate)}</b> of answers when <b>${pct(labelRate)}</b> deserve it.</p>
+        <p>So nothing is gated on open-ended scores. The labels were drafted by Claude and reviewed by the
+          author${pv.human_blind ? "" : ", not blind"}.</p>
         <a class="more" href="#/judge">See where each judge disagrees</a>
       </div>
-      <div class="panel">
-        <h3>How often each judge says “pass”</h3>
-        <p class="sub">The dashed line is how often the labels say pass (${pct(labelRate)}). A good judge sits on it.</p>
-        <div class="bars" style="position:relative">${ag.map(a => `<div class="b" data-tip="<b>${esc(a.judge)}</b><br>kappa ${a.all.kappa.toFixed(2)} on all ${a.all.n}, ${a.test.kappa.toFixed(2)} on held-out tasks">
-          <span class="mono" style="font-size:.8rem">${esc(a.judge)}</span>
-          <span class="track"><span class="fill" style="width:${(a.all.judge_pass_rate * 100).toFixed(1)}%;background:var(--model-${JUDGE_SLOT(a.judge)})"></span>
+      <div class="fig">
+        <p class="fig-title">How often each judge says pass</p>
+        <p class="fig-sub"><span class="reflab" aria-hidden="true"></span>How often the labels say pass (${pct(labelRate)}). A good judge sits on this line.</p>
+        <div class="bars">${ag.map(a => `<div class="b" data-tip="<b>${esc(a.judge)}</b><br>kappa ${a.all.kappa.toFixed(2)} on all ${a.all.n}, ${a.test.kappa.toFixed(2)} on held-out tasks">
+          <span class="mono">${esc(a.judge)}</span>
+          <span class="track"><span class="fill" style="width:${(a.all.judge_pass_rate * 100).toFixed(1)}%"></span>
             <span class="ref" aria-hidden="true" style="left:${(labelRate * 100).toFixed(1)}%"></span></span>
           <span class="v">${pct(a.all.judge_pass_rate)}</span></div>`).join("")}</div>
       </div>
@@ -248,16 +253,16 @@ async function renderOverview() {
   view.innerHTML = `
   <div class="ov">
   <section class="hero">
-    <div>
+    <div class="say">
       <h1>Grading LLM agents on every tool call they make</h1>
-      <p class="lede">trajeval runs small Qwen2.5 agents through ${idx.suite.n_tasks} tasks at Kestrel Cycles, a made-up Bengaluru
-        e-bike company whose facts live only in tools: a SQL database, files, web pages and a mail outbox. It scores the
-        answer, every tool call and the cost, and calls a change a regression only when a statistical test says it is real.</p>
-      <p class="scale">${int(nTraj)} trajectories and ${int(nCalls)} LLM calls, all run on a 4 GB laptop GPU.</p>
+      <p class="lede">Small Qwen2.5 agents work through ${idx.suite.n_tasks} tasks at a made-up e-bike company whose facts live
+        only in tools. trajeval scores every answer, tool call and cost, and calls a change a regression only when a
+        statistical test says it is real.</p>
       <div class="actions">
         <a class="btn primary" href="#/runs">Browse every run</a>
         <a class="btn ghost" href="https://github.com/9shrey/trajeval">Read the code</a>
       </div>
+      <p class="scale">${int(nTraj)} trajectories and ${int(nCalls)} LLM calls, all run on a 4 GB laptop GPU.</p>
     </div>
     <div id="story" class="story-slot"></div>
   </section>
@@ -266,14 +271,13 @@ async function renderOverview() {
     <div class="say">
       <span class="big-count">${invented} <small>of ${recips}</small></span>
       <h2>email and meeting addresses the agents used were made up</h2>
-      <p>Across the ${agents.length} agent runs, almost every recipient was an address that never appeared in the prompt or in
-        a tool result. The calls pass every schema check and succeed, so a validity metric alone never sees them.
-        trajeval checks each recipient against what the agent was actually shown.</p>
+      <p>The calls pass every schema check and succeed, so a validity metric alone never sees them. trajeval checks
+        each recipient against what the agent was actually shown.</p>
       <a class="more" href="#/runs">Compare the runs</a>
     </div>
-    <div class="panel">
-      <h3>Every recipient, by run</h3>
-      <p class="sub">One square per address an agent emailed or invited to a meeting.</p>
+    <div class="fig">
+      <p class="fig-title">Every recipient, by run</p>
+      <p class="fig-sub">One square per address an agent emailed or invited to a meeting, across ${agents.length} agent runs.</p>
       <div class="recip">${recipRows}</div>
       <div class="key"><span><span class="sq"><i class="inv"></i></span>made up</span><span><span class="sq"><i class="ok"></i></span>found in a tool result first</span></div>
     </div>
@@ -282,46 +286,41 @@ async function renderOverview() {
   ${pairs.length ? `<section class="finding">
     <div class="say">
       <h2>Small agents fail at using tools, not at writing answers</h2>
-      <p>On a gold-path run the harness makes the right tool calls itself and the model only writes the final answer.
-        ${esc(MODEL_LABEL[mid.m] || mid.m)} passes <b>${pct(mid.gold.checks.pass_rate)}</b> of tasks that way, and
-        <b>${pct(mid.agent.checks.pass_rate)}</b> when it has to choose the calls.</p>
-      <p>Each run scores the ${idx.suite.n_tasks - (idx.suite.by_category.open_ended || 0)} tasks with deterministic checks,
-        several trials per task.</p>
+      <p>When the harness makes the right tool calls and the model only writes the answer (the gold path),
+        ${esc(MODEL_LABEL[mid.m] || mid.m)} passes <b>${pct(mid.gold.checks.pass_rate)}</b> of tasks. Choosing the calls
+        itself, it passes <b>${pct(mid.agent.checks.pass_rate)}</b>.</p>
       <a class="more" href="#/runs">See the intervals</a>
     </div>
-    <div class="panel">
-      <h3>Pass rate, as an agent and on the gold path</h3>
-      <p class="sub"><span class="key" style="margin:0;display:inline-flex"><span><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="var(--ink)" stroke-width="2"/></svg>as an agent</span>
-        <span><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="var(--ink)"/></svg>gold path: harness makes the calls</span></span></p>
-      ${dumbbell(pairs.map(p => ({ label: MODEL_LABEL[p.m] || p.m, a: p.agent.checks.pass_rate, b: p.gold.checks.pass_rate,
-        color: `var(--model-${MODEL_SLOT[p.m]})`,
-        tip: `<b>${esc(MODEL_LABEL[p.m] || p.m)}</b><br>${esc(p.agent.run_id)}: ${pct(p.agent.checks.pass_rate, 1)}<br>${esc(p.gold.run_id)}: ${pct(p.gold.checks.pass_rate, 1)}` })),
-        { width: view.clientWidth > 900 ? (view.clientWidth - 48 - 56) * 0.6 - 42 : view.clientWidth - 70 })}
+    <div class="fig">
+      <p class="fig-title">Pass rate on the ${idx.suite.n_tasks - (idx.suite.by_category.open_ended || 0)} tasks with deterministic checks</p>
+      <p class="fig-sub key" style="margin-top:0"><span><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="var(--ink)" stroke-width="2"/></svg>as an agent</span>
+        <span><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="var(--ink)"/></svg>gold path</span></p>
+      <div id="dumbbell"></div>
     </div>
   </section>` : ""}
 
-  ${aa && faults ? `<section class="finding stack">
+  ${aa && faults ? `<section class="finding wide">
     <div class="say">
       <h2>Regression flags you could gate a deploy on</h2>
-      <p>Each task gets a one-sided Fisher exact test on its trial counts, corrected across all tasks with
-        Benjamini-Hochberg. A drop that trial-to-trial noise can explain is not flagged.</p>
-      <p>Tested both ways: on a rerun where nothing changed, and on a run with three services switched off.</p>
+      <p>A task is flagged only when a one-sided Fisher exact test on its trials survives Benjamini-Hochberg correction
+        across all tasks, so a drop that trial-to-trial noise can explain is not flagged. Tested both ways: on a rerun where
+        nothing changed, and on a run with three services switched off.</p>
       <a class="more" href="#/diffs">Open the comparisons</a>
     </div>
-    <div class="duo">
-      <div class="panel">
+    <div class="fig duo">
+      <div>
         <h3>Same config, run twice</h3>
         <p class="sub">Nothing changed, so any flag is a false alarm.</p>
         <dl class="tally"><dt>Any drop in pass rate</dt><dd>${aa.counts.naive_regressed}<small>flagged</small></dd>
-          <dt>trajeval</dt><dd class="zero">${aa.counts.regressed}<small>flagged</small></dd></dl>
+          <dt class="us">trajeval</dt><dd>${aa.counts.regressed}<small>flagged</small></dd></dl>
         ${taskStrips(aaNaive)}
         <p class="foot-note">The drops the naive rule flags. None survives the test: with ${String(aaNaive[0]?.base || "5/5").split("/")[1]}
           trials a task, drops this size can come from chance alone.</p>
       </div>
-      <div class="panel">
+      <div>
         <h3>Database, web search and currency service down</h3>
         <p class="sub">The outage should break the tasks that need them.</p>
-        <dl class="tally"><dt>trajeval</dt><dd>${det ? det.bh.flagged : fFlag.length}<small>flagged, ${det ? det.bh.false_alarms : 0} false alarms</small></dd>
+        <dl class="tally"><dt class="us">trajeval</dt><dd>${det ? det.bh.flagged : fFlag.length}<small>flagged, ${det ? det.bh.false_alarms : 0} false alarms</small></dd>
           <dt>Any drop in pass rate</dt><dd>${det ? det.naive.flagged : faults.counts.naive_regressed}<small>flagged, ${det ? det.naive.false_alarms : "?"} false alarms</small></dd></dl>
         ${taskStrips(fFlag)}
         ${fFlag.length && fFlag.every(t => { const [k, n] = t.base.split("/"); return k === n && t.cand.startsWith("0/"); })
@@ -332,6 +331,12 @@ async function renderOverview() {
 
   ${judgeBlock}
   </div>`;
+
+  const db = $("#dumbbell");
+  if (db) db.innerHTML = dumbbell(pairs.map(p => ({ label: MODEL_LABEL[p.m] || p.m, a: p.agent.checks.pass_rate, b: p.gold.checks.pass_rate,
+    color: "var(--ink)",
+    tip: `<b>${esc(MODEL_LABEL[p.m] || p.m)}</b><br>${esc(p.agent.run_id)}: ${pct(p.agent.checks.pass_rate, 1)}<br>${esc(p.gold.run_id)}: ${pct(p.gold.checks.pass_rate, 1)}` })),
+    { width: db.clientWidth });
 
   const story = await storyP;
   const slot = $("#story");
@@ -352,10 +357,12 @@ async function renderRuns() {
   const models = [...new Set(runs.map(r => r.model))];
   view.innerHTML = `
   <section>
-    <h2>Runs</h2>
-    <p class="intro">Each run puts one model and configuration through all ${idx.suite.n_tasks} tasks, several times each, with a fresh
-      simulated company (files, SQL database, web pages, mail outbox) for every attempt. Open-ended answers are graded by
-      the LLM judge; everything else by deterministic checks.</p>
+    <header class="page-head">
+      <h2>Runs</h2>
+      <p class="intro">Each run puts one model and configuration through all ${idx.suite.n_tasks} tasks, several times each, with a fresh
+        simulated company for every attempt. Open-ended answers are graded by the LLM judge, everything else by
+        deterministic checks.</p>
+    </header>
     <div class="figure">
       <div class="legend">${models.map(m => `<span>${swatch(m)}${esc(m)}</span>`).join("")}</div>
       ${chart}
@@ -367,15 +374,14 @@ async function renderRuns() {
   <section>
     <h3>Every run, side by side</h3>
     <div class="tablewrap"><table>
-      <thead><tr><th>Run</th><th>Agent</th><th>Prompt</th><th class="num">Checks only</th><th class="num">With judge</th>
+      <thead><tr><th>Run</th><th>Agent</th><th class="num">Checks only</th><th class="num">With judge</th>
         ${CATS.map(c => `<th class="num">${CAT_LABEL[c]}</th>`).join("")}
         <th class="num">Invalid calls</th><th class="num">Invented recipients</th><th class="num">Redundant</th><th class="num">Efficiency</th>
         <th class="num">Tokens / task</th><th class="num">Time p50</th></tr></thead>
       <tbody>${runs.map(r => `
         <tr class="clickable" tabindex="0" data-href="#/run/${encodeURIComponent(r.run_id)}">
-          <td>${swatch(r.model)}<a href="#/run/${encodeURIComponent(r.run_id)}">${esc(r.run_id)}</a>
-            ${r.faults?.length ? ' <span class="flag suspect">faults</span>' : ""}</td>
-          <td>${AGENT_LABEL[r.agent] || esc(r.agent)}</td><td>${esc(r.prompt)}</td>
+          <td>${swatch(r.model)}<a href="#/run/${encodeURIComponent(r.run_id)}">${esc(r.run_id)}</a></td>
+          <td>${AGENT_LABEL[r.agent] || esc(r.agent)}</td>
           <td class="num"><b>${pct(r.checks.pass_rate, 1)}</b></td>
           <td class="num">${r.agent === "gold-path" ? "–" : pct(r.pass_rate, 1)}</td>
           ${CATS.map(c => `<td class="num">${r.agent === "gold-path" && c === "open_ended" ? "–" : pct(r.pass_rate_by_category[c])}</td>`).join("")}
@@ -409,7 +415,7 @@ async function renderRun(runId, taskId) {
   for (const cat of CATS) {
     const ts = tasks.filter(t => t.category === cat && run.tasks[t.id]);
     if (!ts.length) continue;
-    rows += `<tr class="group"><td colspan="6">${CAT_LABEL[cat]} · ${pct(s.pass_rate_by_category[cat])} pass</td></tr>`;
+    rows += `<tr class="group"><td colspan="6">${CAT_LABEL[cat]}<span class="muted">${pct(s.pass_rate_by_category[cat])} passed</span></td></tr>`;
     for (const t of ts) {
       const pt = run.tasks[t.id];
       const trials = (byTask[t.id] || []).sort((a, b) => a.trial - b.trial);
@@ -422,11 +428,13 @@ async function renderRun(runId, taskId) {
   }
   view.innerHTML = `
   <a class="back" href="#/runs">All runs</a>
-  <h2>${swatch(s.model)}${esc(runId)}</h2>
-  <p class="intro">${esc(s.model)} · ${{ text: "tool calls parsed from text tags", native: "native function calling",
-    "gold-path": "gold path: the harness made the gold tool calls, the model wrote the answer" }[s.agent] || esc(s.agent)} ·
-    prompt ${esc(s.prompt)} · temperature ${s.temperature} · ${s.trials} trials per task${s.faults?.length ? ` · injected faults: ${s.faults.map(esc).join(", ")}` : ""}.
-    ${esc(run.meta.notes || "")}</p>
+  <header class="page-head">
+    <h2 class="mono-title">${esc(runId)}</h2>
+    <p class="intro">${esc(s.model)}, ${{ text: "tool calls parsed from text tags", native: "native function calling",
+      "gold-path": "gold path (the harness made the gold tool calls and the model wrote the answer)" }[s.agent] || esc(s.agent)},
+      prompt ${esc(s.prompt)}, temperature ${s.temperature}, ${s.trials} trials per task${s.faults?.length ? `, injected faults: ${s.faults.map(esc).join(", ")}` : ""}.
+      ${esc(run.meta.notes || "")}</p>
+  </header>
   <div class="facts">
     <div class="fact"><b>${pct(s.pass_rate, 1)}</b><span>of ${s.graded} graded trajectories passed</span></div>
     <div class="fact"><b>${num(s.tool_calls_per_task)}</b><span>tool calls per trajectory</span></div>
@@ -435,7 +443,7 @@ async function renderRun(runId, taskId) {
   </div>
   <div id="traj"></div>
   <h3>Every task, every trial</h3>
-  <p class="muted">A filled square is a passed trial, a hollow one a failed trial. Select a task to read its trajectories.</p>
+  <p class="muted caption" style="margin:0 0 16px">A filled square is a passed trial, a hollow red one a failed trial. Select a task to read its trajectories.</p>
   <div class="tablewrap"><table>
     <thead><tr><th>Task</th><th>Trials</th><th class="num">Pass</th><th class="num">Calls</th><th class="num">Invalid</th><th class="num">Time</th></tr></thead>
     <tbody>${rows}</tbody></table></div>`;
@@ -469,7 +477,7 @@ function renderTrajectories(el, task, trials) {
 // ---------------------------------------------------------------- regressions
 async function renderDiffs(diffId, mode) {
   const idx = await get("index.json");
-  if (!idx.diffs.length) { view.innerHTML = "<h2>Regressions</h2><p>No comparisons exported yet.</p>"; return; }
+  if (!idx.diffs.length) { view.innerHTML = "<h2>Regressions</h2><p class=\"intro\">No comparisons exported yet.</p>"; return; }
   diffId ||= idx.diffs[0].id;
   const d = await get(`diffs/${encodeURIComponent(diffId)}.json`);
   const showAll = mode === "all";
@@ -483,10 +491,12 @@ async function renderDiffs(diffId, mode) {
   const dom = [Math.min(-0.3, lo - 0.05), Math.max(0.3, hi + 0.05)];
   const det = d.detector;
   view.innerHTML = `
-  <h2>Regressions</h2>
-  <p class="intro">A task counts as regressed only if a one-sided Fisher exact test on its trial counts survives
-    Benjamini-Hochberg correction across all tasks (false discovery rate ${d.alpha}). "Suspect" means p &lt; 0.05 before
-    correction: worth reading, not enough to fail a build.</p>
+  <header class="page-head">
+    <h2>Regressions</h2>
+    <p class="intro">A task counts as regressed only if a one-sided Fisher exact test on its trial counts survives
+      Benjamini-Hochberg correction across all tasks (false discovery rate ${d.alpha}). "Suspect" means p &lt; 0.05 before
+      correction: worth reading, not enough to fail a build.</p>
+  </header>
   <nav class="picker" aria-label="Comparisons">${idx.diffs.map(x => `<a href="#/diffs/${encodeURIComponent(x.id)}" aria-current="${x.id === diffId}">
     ${esc(x.title)}<small>${esc(x.base)} → ${esc(x.cand)}</small></a>`).join("")}</nav>
   <div class="facts">
@@ -495,7 +505,7 @@ async function renderDiffs(diffId, mode) {
     <div class="fact"><b>${c.raw_p05_regressed}</b><span>with uncorrected p &lt; 0.05</span></div>
     <div class="fact"><b>${c.naive_regressed}</b><span>would be flagged by "pass rate went down"</span></div>
   </div>
-  <div class="figure" style="margin-top:16px">
+  <div class="figure" style="margin-top:32px">
     ${dotWhisker([{ label: "suite pass-rate change", value: d.suite.mean_delta, lo, hi, color: "var(--ink)",
       tip: `mean per-task delta ${signed(d.suite.mean_delta)}<br>95% CI ${signed(lo)} to ${signed(hi)}` }],
       { domain: dom, fmt: v => signed(v, 0), zero: 0, rowH: 34 })}
@@ -544,7 +554,7 @@ async function renderJudge(judgeName) {
   const sel = ag.find(a => a.judge === judgeName);
   const chartRows = [];
   for (const a of ag) for (const split of ["dev", "test"]) if (a[split]) chartRows.push({
-    label: `${a.judge} · ${split}`, value: a[split].kappa, lo: a[split].kappa_ci[0], hi: a[split].kappa_ci[1],
+    label: `${a.judge} (${split})`, value: a[split].kappa, lo: a[split].kappa_ci[0], hi: a[split].kappa_ci[1],
     color: split === "dev" ? "var(--faint)" : "var(--model-1)",
     tip: `<b>${esc(a.judge)}</b> on ${split} (${a[split].n} samples)<br>kappa ${a[split].kappa.toFixed(2)} (95% CI ${a[split].kappa_ci[0].toFixed(2)} to ${a[split].kappa_ci[1].toFixed(2)})<br>accuracy ${pct(a[split].accuracy)}`,
   });
@@ -554,9 +564,11 @@ async function renderJudge(judgeName) {
     <tr><th>label: pass</th><td>${m[0][0]}</td><td>${m[0][1]}</td></tr>
     <tr><th>label: fail</th><td>${m[1][0]}</td><td>${m[1][1]}</td></tr></table>` : ""; };
   view.innerHTML = `
-  <h2>Judge agreement</h2>
-  <p class="intro">${jd.samples.length} open-ended answers drawn from the runs, each labelled pass or fail against its task
-    rubric, then graded by every judge configuration. Prompts were tuned on the dev tasks only; the test tasks were held out.</p>
+  <header class="page-head">
+    <h2>Judge agreement</h2>
+    <p class="intro">${jd.samples.length} open-ended answers drawn from the runs, each labelled pass or fail against its task
+      rubric, then graded by every judge configuration. Prompts were tuned on the dev tasks only; the test tasks were held out.</p>
+  </header>
   <div class="note"><b>Who labelled these:</b> ${pv.drafted_by_claude} labels were drafted by Claude (an LLM), each with a
     one-line rationale, following the rule in <code>labels/README.md</code>. ${pv.human_reviewed
       ? `The author then reviewed ${pv.human_reviewed} of them and changed ${pv.human_changed}. ${pv.human_blind === pv.human_reviewed
@@ -580,7 +592,7 @@ async function renderJudge(judgeName) {
   </table></div>
   ${sel ? `<h3>${esc(judgeName)}: where it disagrees with the labels</h3>
     <div class="cms">${cm("dev")}${cm("test")}</div>
-    <div class="tablewrap" style="margin-top:12px"><table>
+    <div class="tablewrap"><table>
       <thead><tr><th>Sample</th><th>Label</th><th>Judge</th><th>Task</th><th>Answer</th></tr></thead>
       <tbody>${dis.slice(0, 60).map(s => `<tr><td>${esc(s.sample_id)}<br><span class="muted">${esc(s.split)}</span></td>
         <td>${esc(s.label)}<br><span class="muted">${esc(s.labeled_by || "")}</span></td><td>${esc(s.verdicts[judgeName])}</td>
@@ -595,11 +607,13 @@ async function renderAbout() {
   const idx = await get("index.json");
   const bc = idx.suite.by_category;
   view.innerHTML = `
-  <h2>How it works</h2>
-  <p class="intro">The agent works inside a fictional company, Kestrel Cycles, so it cannot answer from memory: every fact
-    lives in a tool. Each attempt gets a fresh copy of the world, and the environment, not the agent, records every tool
-    call, so any agent framework is scored the same way.</p>
-  <h3>The suite: ${idx.suite.n_tasks} tasks</h3>
+  <header class="page-head">
+    <h2>How it works</h2>
+    <p class="intro">The agent works inside a fictional company, Kestrel Cycles, so it cannot answer from memory: every fact
+      lives in a tool. Each attempt gets a fresh copy of the world, and the environment, not the agent, records every tool
+      call, so any agent framework is scored the same way.</p>
+  </header>
+  <h3 style="margin-top:0">The suite: ${idx.suite.n_tasks} tasks</h3>
   <dl class="defs">${CATS.map(c => `<dt>${CAT_LABEL[c]} (${bc[c] || 0})</dt><dd>${{
     lookup: "One fact from one tool: a SQL count, a policy in a document, a CEO's name on a web page.",
     multi_step: "Two to eight calls across tools: join tables, read invoices then convert currencies, search then fetch.",
